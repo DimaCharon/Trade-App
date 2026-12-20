@@ -90,7 +90,7 @@ final class MarketData {
         HttpURLConnection connection=(HttpURLConnection)new URL(query).openConnection();
         connection.setRequestMethod("GET");connection.setConnectTimeout(10000);connection.setReadTimeout(15000);
         connection.setUseCaches(false);connection.setInstanceFollowRedirects(false);
-        connection.setRequestProperty("Accept","application/json");connection.setRequestProperty("User-Agent","TradeQuest-Android/1.2");
+        connection.setRequestProperty("Accept","application/json");connection.setRequestProperty("User-Agent","TradeQuest-Android/2.0");
         try {
             int code=connection.getResponseCode();
             InputStream stream=code>=200&&code<300?connection.getInputStream():connection.getErrorStream();

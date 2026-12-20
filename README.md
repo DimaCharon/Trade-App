@@ -1,51 +1,47 @@
-# TradeQuest — Android historical trading trainer
+# TradeQuest 2.0 — анимированный исторический торговый тренажёр
 
-A dark, animated Android training app prototype for Android 9.0+ (minSdk 28).
+Тёмное Android-приложение для тренировки торговых решений на **реальных исторических свечах Bybit** (Android 9.0+, minSdk 28). Полностью переписанный интерфейс с анимациями, живым раскрытием сделок и бинарным режимом на минутных свечах API.
 
-## What is implemented
+## Что нового в 2.0
 
-- Native Android Java app; no webview, no external runtime dependency.
-- Dark UI, animated screen transitions and press feedback.
-- Dashboard with virtual balance, XP, lesson path and local progress.
-- Real historical OHLCV candles fetched from Bybit V5 public market API (linear USDT perpetuals).
-- Supported pairs: BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, DOGEUSDT.
-- Timeframes: 1m, 5m, 15m, 1h, 4h, 1d.
-- A random decision point is selected from the loaded historical series. Candles after it are not displayed until a trade is confirmed.
-- Entry is modeled at the open of the next candle to avoid look-ahead bias.
-- LONG/SHORT, virtual margin, leverage, TP and SL inputs.
-- The next historical candles are replayed and TP/SL/time-expiry is calculated from real OHLC values.
-- Conservative handling when both TP and SL fall inside the same candle: SL is counted first and the result is flagged as ambiguous.
-- Virtual balance, XP, number of trades, win rate and P&L are saved locally.
-- No exchange account, API key, deposits, withdrawals or real order execution.
+- **Исправлен баг с таймфреймом**: раньше смена таймфрейма могла «перескакивать» на другую монету и не обновляла график. Теперь пара и таймфрейм выбираются чипами; смена любого из них мгновенно перезагружает график **той же монеты** на новом таймфрейме, а устаревшие ответы API отбрасываются по порядковому номеру запроса. Заголовок графика всегда показывает текущую пару и таймфрейм.
+- **Живое раскрытие сделки**: после подтверждения сделки история проигрывается свеча за свечой — с плавающим P&L, ценой входа/TP/SL на графике и финальным счётчиком результата. Анимацию можно пропустить кнопкой.
+- **Бинарный режим на API**: направление вверх/вниз, экспирация от 1 минуты до 24 часов (чипы 1м…24ч или произвольное значение), выплата +80% — по закрытым минутным свечам Bybit.
+- **Новый график**: касание пальцем показывает OHLC любой свечи (crosshair), щипок — зум, перетаскивание — панорама; скелетон-загрузка с мерцанием вместо пустой заглушки.
+- **Новое оформление**: свежая палитра, градиентные акценты, каскадные появления экранов, анимированные числа (баланс, P&L, XP), уровни с прогресс-баром, анимированное пламя серии дней, частицы при выигрыше, сегмент-контролы с бегунком.
+- Чипы вместо выпадающих списков (Spinner) для пары, таймфрейма, плеча и экспирации — без глюков слушателей.
+- Быстрые суммы ставки/маржи (50/100/250/500/МАКС) и живой пересчёт риска.
 
-## Important modeling limits in this first build
+## Как устроена практика
 
-This is a training simulator, not a live trading terminal. P&L is gross and excludes trading fees and funding. Maintenance margin, mark-price liquidation, slippage, partial fills and exchange-specific contract rules are not yet modeled. Therefore the displayed leverage and P&L are educational approximations and must not be used to size real trades. The chart and historical candles are sourced from Bybit's public API; no synthetic/demo candle fallback is shown when the network request fails.
+1. Выбери монету (BTC, ETH, SOL, XRP, DOGE, ADA, LINK, AVAX, LTC, BCH, SUI, TON, PEPE, XAU) и таймфрейм (1m, 5m, 15m, 1h, 4h, 1D).
+2. Приложение загружает закрытые свечи Bybit и выбирает случайную точку решения; будущие свечи скрыты.
+3. Оцени график и индикаторы (EMA, RSI, ATR, MACD, объём, поддержка/сопротивление, срез 24ч).
+4. Открой классическую сделку (LONG/SHORT, маржа, плечо, TP/SL) или бинарную (направление + экспирация).
+5. Смотри, как история раскрывается свеча за свечой, и получи результат по реальным OHLC.
 
-The simulator uses candle OHLC ranges. When both TP and SL are touched during one candle, it conservatively assumes SL happened first because ordinary OHLC data does not reveal the intra-candle path.
+Вход моделируется по открытию следующей свечи — без подглядывания в будущее. Если TP и SL попадают в одну свечу, засчитывается консервативный сценарий (SL первым).
 
-## Build locally
+## Ограничения модели
 
-Requirements: JDK 17, Android SDK Platform 35, Android Build Tools 35.0.0, Gradle 8.9.
+P&L учебный: комиссии, funding, проскальзывание, частичное исполнение и точная ликвидация не моделируются. Бинарная выплата +80% — учебное условие, не котировка брокера. Приложение не подключает биржевые аккаунты и не размещает реальные ордера.
+
+## Сборка локально
+
+Требования: JDK 17, Android SDK Platform 35, Build Tools 35.0.0, Gradle 8.9.
 
 ```bash
 gradle --no-daemon :app:assembleDebug
 ```
 
-APK output:
+APK: `app/build/outputs/apk/debug/app-debug.apk`
 
-```text
-app/build/outputs/apk/debug/app-debug.apk
-```
+## Сборка на GitHub Actions
 
-## Build on GitHub Actions
+Workflow `.github/workflows/android.yml` собирает `app-debug.apk` при пуше в `main`/`master` и выгружает артефакт `TradeQuest-Android-APK` во вкладке Actions.
 
-The workflow at `.github/workflows/android.yml` runs on push to `main`/`master` or manual dispatch. It builds `app-debug.apk` and uploads it as the `TradeQuest-Android-APK` workflow artifact. Open the repository's **Actions** tab, select **Build TradeQuest APK**, open the successful run and download the artifact.
+## Источник данных
 
-## Data source
-
-Bybit V5 market Kline endpoint:
+Bybit V5 public Kline endpoint (без ключа):
 
 `GET https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=15&limit=1000`
-
-The endpoint returns historical OHLCV candles and does not require a private API key.
