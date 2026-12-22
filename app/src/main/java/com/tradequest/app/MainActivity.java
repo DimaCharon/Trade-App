@@ -23,6 +23,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.Switch;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -82,6 +83,7 @@ public class MainActivity extends Activity {
     // профиль / статистика
     private double balance = 10000.0;
     private int xp = 0, trades = 0, wins = 0;
+    private SnowView snow;
     private double netPnl = 0;
     private final List<JSONObject> tradeHistory = new ArrayList<>();
     private int calendarMonthOffset = 0;
@@ -110,12 +112,15 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        snow = new SnowView(this);
+        ((android.view.ViewGroup) getWindow().getDecorView()).addView(snow, new android.view.ViewGroup.LayoutParams(-1, -1));
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         prefs = getSharedPreferences("tradequest_local", MODE_PRIVATE);
         balance = Double.longBitsToDouble(prefs.getLong("balance", Double.doubleToLongBits(10000.0)));
         xp = prefs.getInt("xp", 0);
+        snow.setVisibility(prefs.getBoolean("snow", false) ? View.VISIBLE : View.GONE);
         trades = prefs.getInt("trades", 0);
         wins = prefs.getInt("wins", 0);
         netPnl = Double.longBitsToDouble(prefs.getLong("netPnl", Double.doubleToLongBits(0.0)));
@@ -153,8 +158,8 @@ public class MainActivity extends Activity {
         LinearLayout header = Ui.row(this);
         Ui.pad(this, header, 18, 12, 18, 10);
         if (back) {
-            TextView backView = Ui.text(this, "‹", 30, Ui.TEXT, false);
-            backView.setGravity(Gravity.CENTER);
+            IconView backView = new IconView(this, "back", Ui.TEXT);
+            backView.setPadding(0, 0, 0, 0);
             header.addView(backView, Ui.lp(this, 38, 40));
             Ui.onClick(backView, this::onBackPressed);
         } else if (title == null) {
@@ -185,16 +190,14 @@ public class MainActivity extends Activity {
         hair.setBackgroundColor(Ui.BORDER);
         root.addView(hair, Ui.lp(this, -1, 1));
         String[] labels = {"Главная", "Практика", "Календарь", "Профиль"};
-        String[] glyphs = {"⌂", "◈", "▤", "◉"};
+        String[] icons = {"home", "practice", "calendar", "profile"};
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             LinearLayout item = Ui.column(this);
             item.setGravity(Gravity.CENTER_HORIZONTAL);
             item.setBackground(selected == i ? Ui.shape(this, Ui.PANEL_2, 14, Ui.BORDER, 1f) : null);
             Ui.pad(this, item, 12, 5, 12, 5);
-            TextView glyph = Ui.text(this, glyphs[i], 16, selected == i ? Ui.GREEN : Ui.MUTED, true);
-            glyph.setGravity(Gravity.CENTER);
-            item.addView(glyph);
+            item.addView(new IconView(this, icons[i], selected == i ? Ui.GREEN : Ui.MUTED), Ui.lp(this, 24, 24));
             TextView label = Ui.text(this, labels[i], 9.5f, selected == i ? Ui.TEXT : Ui.MUTED, selected == i);
             label.setGravity(Gravity.CENTER);
             item.addView(label, Ui.lp(this, -2, 14));
@@ -448,7 +451,7 @@ public class MainActivity extends Activity {
         subView.setLineSpacing(Ui.dp(this, 2), 1f);
         copy.addView(subView);
         item.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView status = Ui.text(this, done ? "✓" : "›", 18, done ? Ui.GREEN : Ui.MUTED, true);
+        IconView status = new IconView(this, done ? "check" : "next", done ? Ui.GREEN : Ui.MUTED);
         status.setGravity(Gravity.CENTER);
         item.addView(status, Ui.lp(this, 24, 40));
         LinearLayout.LayoutParams p = Ui.lp(this, -1, -2);
@@ -487,6 +490,14 @@ public class MainActivity extends Activity {
         ScrollView s = Ui.scroll(this, root);
         LinearLayout c = Ui.content(this, s, 16);
 
+        Ui.addButton(this, c, "Открыть сделку", true, () -> {
+            if (loading) { toast("Дождись загрузки свечей"); return; }
+            if (!dataMatchesSelection()) { toast("Сначала дождись загрузки графика"); return; }
+            if (binaryMode) showBinarySetup();
+            else showSetup();
+        });
+        Ui.gap(this, c, 12);
+
         // — выбор рынка: чипы вместо глючных спиннеров
         LinearLayout marketCard = Ui.card(this);
         LinearLayout marketHead = Ui.row(this);
@@ -502,12 +513,15 @@ public class MainActivity extends Activity {
         marketCard.addView(pairChips.scroll, Ui.lp(this, -1, 40));
         Ui.gap(this, marketCard, 10);
         if (!binaryMode) {
-            tfChips = new Ui.ChipRow(this, TF_LABELS, indexOfInterval(), Ui.GREEN, idx -> {
+            int[] tfColors = new int[TF_LABELS.length];
+            java.util.Arrays.fill(tfColors, Ui.GREEN);
+            Ui.Segmented tf = new Ui.Segmented(this, TF_LABELS, tfColors, indexOfInterval());
+            tf.setCallback(idx -> {
                 interval = INTERVALS[idx];
                 updatePracticeHeader();
                 requestScenario();
             });
-            marketCard.addView(tfChips.scroll, Ui.lp(this, -1, 40));
+            marketCard.addView(tf, Ui.lp(this, -1, 52));
         } else {
             TextView pill = Ui.text(this, "Бинарный режим · минутные свечи 1m", 11, Ui.TEXT_DIM, true);
             pill.setGravity(Gravity.CENTER);
@@ -606,12 +620,6 @@ public class MainActivity extends Activity {
         c.addView(info);
         Ui.gap(this, c, 16);
 
-        Ui.addButton(this, c, binaryMode ? "Выбрать направление и экспирацию" : "Настроить сделку", true, () -> {
-            if (loading) { toast("Дождись загрузки свечей"); return; }
-            if (!dataMatchesSelection()) { toast("Сначала дождись загрузки графика"); return; }
-            if (binaryMode) showBinarySetup();
-            else showSetup();
-        });
         Ui.gap(this, c, 12);
         addPracticeFeed(c);
         addBottomNav(1);
@@ -1100,6 +1108,7 @@ public class MainActivity extends Activity {
                         tradeResult.pnl / margin * 100.0, tradeResult.reason, tradeResult.barsHeld, false, "CLASSIC", 0);
                 persist();
                 showResult(margin, leverage, tp, sl);
+                stamp(isLong);
             } catch (Exception e) {
                 toast("Проверь параметры: " + safeMessage(e));
             }
@@ -1234,6 +1243,7 @@ public class MainActivity extends Activity {
                 trades++;
                 if (binaryResult.won) wins++;
                 netPnl += binaryResult.pnl;
+                stamp(isLong);
                 xp += binaryResult.won ? 100 : 50;
                 recordTrade(isLong ? "UP" : "DOWN", binaryResult.entry, binaryResult.exit, binaryResult.pnl,
                         binaryResult.stake == 0 ? 0 : binaryResult.pnl / binaryResult.stake * 100,
@@ -1931,6 +1941,18 @@ public class MainActivity extends Activity {
         Ui.gap(this, c, 15);
 
         addProfileSectionTitle(c, "МОЯ АКТИВНОСТЬ");
+        Switch snowSwitch = new Switch(this);
+        snowSwitch.setText("Снегопад");
+        snowSwitch.setTextColor(Ui.TEXT);
+        snowSwitch.setTextSize(15);
+        snowSwitch.setChecked(prefs.getBoolean("snow", false));
+        snowSwitch.setOnCheckedChangeListener((v, on) -> { prefs.edit().putBoolean("snow", on).apply(); snow.setVisibility(on ? View.VISIBLE : View.GONE); });
+        LinearLayout snowCard = Ui.card(this);
+        snowCard.addView(snowSwitch, Ui.lp(this, -1, 40));
+        c.addView(snowCard);
+        Ui.gap(this, c, 14);
+        c.addView(Awards.card(this, xp));
+        Ui.gap(this, c, 14);
         addProfileAction(c, "◷", "Календарь сделок", "История тренировок и результаты", false, this::showCalendar);
         addProfileAction(c, "↗", "Мой прогресс", "Статистика, опыт и достижения", false, this::showStats);
         addProfileAction(c, "▤", "Карта обучения", "24 урока торговых основ", false, this::showLessons);
@@ -1966,8 +1988,8 @@ public class MainActivity extends Activity {
                 ColorStateList.valueOf(Color.argb(26, 255, 255, 255)),
                 Ui.shape(this, cardColor, 17, strokeColor, 1f), null));
         Ui.pad(this, item, 12, 11, 12, 11);
-        TextView icon = Ui.text(this, glyph, 19, danger ? Color.rgb(255, 143, 151) : Ui.GREEN, true);
-        icon.setGravity(Gravity.CENTER);
+        IconView icon = new IconView(this, IconView.of(glyph), danger ? Ui.RED : Ui.GREEN);
+        Ui.pad(this, icon, 10, 10, 10, 10);
         icon.setBackground(Ui.shape(this, danger ? Color.rgb(48, 29, 36) : Ui.PANEL_2, 14, danger ? Color.rgb(83, 48, 57) : Ui.BORDER, 1f));
         item.addView(icon, Ui.lp(this, 42, 42));
         LinearLayout copy = Ui.column(this);
@@ -2233,7 +2255,26 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    private void stamp(boolean up) {
+        final android.view.ViewGroup decor = (android.view.ViewGroup) getWindow().getDecorView();
+        final TextView t = Ui.text(this, up ? "Лонг открыт" : "Шорт открыт", 26, up ? Ui.GREEN : Ui.RED, true);
+        t.setBackground(Ui.shape(this, Ui.PANEL, 18, up ? Ui.GREEN : Ui.RED, 2f));
+        Ui.pad(this, t, 28, 20, 28, 20);
+        decor.addView(t, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        t.setScaleX(1.8f); t.setScaleY(1.8f); t.setAlpha(0f); t.setRotation(up ? -8 : 8);
+        t.animate().scaleX(1).scaleY(1).alpha(1).setDuration(260).withEndAction(() ->
+                t.animate().translationY(up ? -220 : 220).alpha(0).setStartDelay(550).setDuration(380)
+                        .withEndAction(() -> decor.removeView(t)).start()).start();
+    }
+
+    private void announceAward() {
+        int n = Awards.earned(xp);
+        if (n > prefs.getInt("awards_seen", 0)) toast("Новая награда: " + Awards.NAME[n - 1]);
+        prefs.edit().putInt("awards_seen", n).apply();
+    }
+
     private void persist() {
+        announceAward();
         while (tradeHistory.size() > 1000) tradeHistory.remove(0);
         JSONArray a = new JSONArray();
         for (JSONObject t : tradeHistory) a.put(t);

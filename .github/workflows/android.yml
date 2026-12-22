@@ -2,11 +2,11 @@ name: Build TradeQuest APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, redesign ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -49,3 +49,11 @@ jobs:
           name: TradeQuest-Android-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish test APK
+        if: github.ref_name == 'redesign'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk TradeQuest-3.0.apk
+          gh release create "v3.0-test-${{ github.run_number }}" TradeQuest-3.0.apk --prerelease --target "$GITHUB_SHA" --notes "Test build"

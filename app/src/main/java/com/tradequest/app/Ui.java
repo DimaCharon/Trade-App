@@ -330,6 +330,7 @@ final class Ui {
                 final int idx = i;
                 TextView chip = text(c, labels[i], 12.5f, MUTED, true);
                 chip.setGravity(Gravity.CENTER);
+                pad(c, chip, 16, 0, 16, 0);
                 chip.setBackground(shape(c, PANEL_2, 12, BORDER, 1f));
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(c, 36));
                 p.rightMargin = dp(c, 7);
@@ -455,6 +456,7 @@ final class Ui {
         for (final String v : values) {
             TextView chip = text(c, v, 11.5f, TEXT_DIM, true);
             chip.setGravity(Gravity.CENTER);
+                pad(c, chip, 16, 0, 16, 0);
             chip.setBackground(ripple(c, PANEL_2, 11, BORDER));
             chip.setClickable(true);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(c, 32), 1);
