@@ -452,7 +452,6 @@ public class MainActivity extends Activity {
         copy.addView(subView);
         item.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         IconView status = new IconView(this, done ? "check" : "next", done ? Ui.GREEN : Ui.MUTED);
-        status.setGravity(Gravity.CENTER);
         item.addView(status, Ui.lp(this, 24, 40));
         LinearLayout.LayoutParams p = Ui.lp(this, -1, -2);
         p.bottomMargin = Ui.dp(this, 9);
