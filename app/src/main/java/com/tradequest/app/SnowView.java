@@ -43,6 +43,6 @@ final class SnowView extends View {
             }
             c.restore();
         }
-        postInvalidateOnAnimation();
+        postInvalidateDelayed(33);
     }
 }

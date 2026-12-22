@@ -43,7 +43,6 @@ final class CandleChartView extends View {
 
     CandleChartView(Context context) {
         super(context);
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         setClickable(true);
         t0 = System.currentTimeMillis();
         shimmerAnim = ValueAnimator.ofFloat(0f, 1f);
@@ -52,7 +51,7 @@ final class CandleChartView extends View {
         shimmerAnim.setRepeatMode(ValueAnimator.REVERSE);
         shimmerAnim.addUpdateListener(a -> {
             shimmer = (Float) a.getAnimatedValue();
-            if (loading) invalidate();
+            if (loading) invalidate(); else shimmerAnim.cancel();
         });
     }
 

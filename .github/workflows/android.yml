@@ -55,5 +55,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk TradeQuest-3.0.apk
-          gh release create "v3.0-test-${{ github.run_number }}" TradeQuest-3.0.apk --prerelease --target "$GITHUB_SHA" --notes "Test build"
+          cp app/build/outputs/apk/debug/app-debug.apk TradeQuest-3.1.apk
+          gh release create "v3.0-test-${{ github.run_number }}" TradeQuest-3.1.apk --prerelease --target "$GITHUB_SHA" --notes "Test build"

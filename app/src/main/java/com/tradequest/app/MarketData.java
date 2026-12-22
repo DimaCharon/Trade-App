@@ -23,45 +23,85 @@ final class MarketData {
         }
     }
 
-    static List<Candle> load(String symbol,String interval) throws Exception {
-        validateRequest(symbol,interval);
-        List<Candle> all=loadPages(symbol,interval,4);
-        removeUnclosed(all,intervalMillis(interval));
-        if(all.size()<100)throw new Exception("Недостаточно закрытых исторических свечей: "+all.size());
-        return all;
+    static java.io.File cacheDir;
+    static volatile String source = "Bybit";
+    private static final String[] HOSTS = {"https://api.bybit.com", "https://api.bytick.com", "https://data-api.binance.vision"};
+    private static volatile int host = 0;
+    private static final java.util.Map<String, Object[]> MEMORY = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ExecutorService NET = java.util.concurrent.Executors.newFixedThreadPool(4);
+
+    static List<Candle> load(String symbol, String interval) throws Exception { return cached(symbol, interval, 2, 100); }
+
+    // Минутная история для бинарного режима (экспирация до 24 часов).
+    static List<Candle> loadBinaryHistory(String symbol) throws Exception { return cached(symbol, "1", 4, 3000); }
+
+    /** Память (5 минут) -> сеть по очереди с трёх адресов -> копия на диске. */
+    @SuppressWarnings("unchecked")
+    private static List<Candle> cached(String symbol, String interval, int pages, int min) throws Exception {
+        validateRequest(symbol, interval);
+        String key = symbol + "_" + interval + "_" + pages;
+        Object[] hit = MEMORY.get(key);
+        if (hit != null && System.currentTimeMillis() - (Long) hit[0] < 300000L) { source = (String) hit[2]; return (List<Candle>) hit[1]; }
+        Exception last = null;
+        int first = host;
+        for (int i = 0; i < HOSTS.length; i++) {
+            int h = (first + i) % HOSTS.length;
+            try {
+                List<Candle> data = loadPages(HOSTS[h], symbol, interval, pages);
+                removeUnclosed(data, intervalMillis(interval));
+                if (data.size() < min) throw new Exception("Мало свечей: " + data.size());
+                host = h;
+                source = h == 2 ? "Binance (спот)" : "Bybit";
+                MEMORY.put(key, new Object[]{System.currentTimeMillis(), data, source});
+                save(key, data);
+                return data;
+            } catch (Exception e) { last = e; }
+        }
+        List<Candle> old = restore(key);
+        if (old.size() >= min) { source = "сохранённая копия"; return old; }
+        throw last;
     }
 
-    // Wider minute history gives thousands of distinct historical decision points.
-    static List<Candle> loadBinaryHistory(String symbol) throws Exception {
-        validateRequest(symbol,"1");
-        List<Candle> all=loadPages(symbol,"1",5);
-        removeUnclosed(all,60000L);
-        if(all.size()<3000)throw new Exception("Не удалось загрузить достаточно минутной истории для экспирации до 24 часов");
-        return all;
+    private static void save(String key, List<Candle> data) {
+        if (cacheDir == null) return;
+        try (java.io.PrintWriter out = new java.io.PrintWriter(new java.io.File(cacheDir, key))) {
+            for (Candle c : data) out.println(c.time + "," + c.open + "," + c.high + "," + c.low + "," + c.close + "," + c.volume);
+        } catch (Exception ignored) { }
+    }
+
+    private static List<Candle> restore(String key) {
+        List<Candle> data = new ArrayList<>();
+        if (cacheDir == null) return data;
+        try (BufferedReader in = new BufferedReader(new java.io.FileReader(new java.io.File(cacheDir, key)))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                String[] v = line.split(",");
+                data.add(new Candle(Long.parseLong(v[0]), Double.parseDouble(v[1]), Double.parseDouble(v[2]), Double.parseDouble(v[3]), Double.parseDouble(v[4]), Double.parseDouble(v[5])));
+            }
+        } catch (Exception ignored) { data.clear(); }
+        return data;
+    }
+
+    /** Страницы грузятся параллельно: конец каждой вычисляется заранее. */
+    private static List<Candle> loadPages(String base, String symbol, String interval, int pages) throws Exception {
+        long span = intervalMillis(interval) * 1000L, now = System.currentTimeMillis();
+        List<java.util.concurrent.Future<List<Candle>>> jobs = new ArrayList<>();
+        for (int i = 0; i < pages; i++) {
+            final Long end = i == 0 ? null : now - span * i;
+            jobs.add(NET.submit(() -> {
+                try { return loadPage(base, symbol, interval, end, 1000); }
+                catch (java.io.IOException e) { return loadPage(base, symbol, interval, end, 1000); }
+            }));
+        }
+        java.util.TreeMap<Long, Candle> all = new java.util.TreeMap<>();
+        for (java.util.concurrent.Future<List<Candle>> job : jobs)
+            for (Candle c : job.get()) all.put(c.time, c);
+        return new ArrayList<>(all.values());
     }
 
     private static void validateRequest(String symbol,String interval) {
         if(symbol==null||!symbol.matches("[A-Z0-9]{2,20}"))throw new IllegalArgumentException("Некорректный торговый инструмент");
         if(interval==null||!interval.matches("1|3|5|15|30|60|120|240|360|720|D|W|M"))throw new IllegalArgumentException("Некорректный таймфрейм");
-    }
-
-    private static List<Candle> loadPages(String symbol,String interval,int pages) throws Exception {
-        List<Candle> all=new ArrayList<>();
-        Long end=null;
-        for(int page=0;page<pages;page++){
-            List<Candle> batch=loadPage(symbol,interval,end,1000);
-            if(batch.isEmpty())break;
-            all.addAll(batch);
-            long oldest=batch.get(0).time;
-            if(end!=null&&oldest>=end)break;
-            end=oldest-1;
-            if(batch.size()<1000)break;
-        }
-        Collections.sort(all,(a,b)->Long.compare(a.time,b.time));
-        List<Candle> unique=new ArrayList<>();
-        long previous=Long.MIN_VALUE;
-        for(Candle candle:all){if(candle.time!=previous){unique.add(candle);previous=candle.time;}}
-        return unique;
     }
 
     static boolean isValidCandle(Candle c) {
@@ -83,12 +123,15 @@ final class MarketData {
         while(!data.isEmpty() && data.get(data.size()-1).time+duration>now)data.remove(data.size()-1);
     }
 
-    private static List<Candle> loadPage(String symbol,String interval,Long end,int limit) throws Exception {
+    private static List<Candle> loadPage(String base,String symbol,String interval,Long end,int limit) throws Exception {
+        boolean binance=base.contains("binance");
         String category="XAUTUSDT".equals(symbol)?"spot":"linear";
-        String query="https://api.bybit.com/v5/market/kline?category="+category+"&symbol="+symbol
-                +"&interval="+interval+"&limit="+limit+(end==null?"":"&end="+end);
+        String tf=interval.equals("D")?"1d":interval.equals("W")?"1w":interval.equals("M")?"1M":Integer.parseInt(interval)<60?interval+"m":(Integer.parseInt(interval)/60)+"h";
+        String query=binance
+                ?base+"/api/v3/klines?symbol="+symbol+"&interval="+tf+"&limit="+limit+(end==null?"":"&endTime="+end)
+                :base+"/v5/market/kline?category="+category+"&symbol="+symbol+"&interval="+interval+"&limit="+limit+(end==null?"":"&end="+end);
         HttpURLConnection connection=(HttpURLConnection)new URL(query).openConnection();
-        connection.setRequestMethod("GET");connection.setConnectTimeout(10000);connection.setReadTimeout(15000);
+        connection.setRequestMethod("GET");connection.setConnectTimeout(5000);connection.setReadTimeout(9000);
         connection.setUseCaches(false);connection.setInstanceFollowRedirects(false);
         connection.setRequestProperty("Accept","application/json");connection.setRequestProperty("User-Agent","TradeQuest-Android/2.0");
         try {
@@ -100,10 +143,13 @@ final class MarketData {
                 String line;while((line=reader.readLine())!=null){body.append(line);if(body.length()>2_000_000)throw new Exception("Ответ API превышает допустимый размер");}
             }
             if(code<200||code>=300)throw new Exception("Bybit HTTP "+code);
-            JSONObject root=new JSONObject(body.toString());
-            int retCode=root.optInt("retCode",-1);
-            if(retCode!=0)throw new Exception(root.optString("retMsg","Ошибка ответа биржи"));
-            JSONArray rows=root.getJSONObject("result").getJSONArray("list");
+            JSONArray rows;
+            if(binance){rows=new JSONArray(body.toString());}
+            else{
+                JSONObject root=new JSONObject(body.toString());
+                if(root.optInt("retCode",-1)!=0)throw new Exception(root.optString("retMsg","Ошибка ответа биржи"));
+                rows=root.getJSONObject("result").getJSONArray("list");
+            }
             List<Candle> candles=new ArrayList<>();
             for(int i=0;i<rows.length();i++){
                 JSONArray row=rows.getJSONArray(i);
@@ -116,6 +162,6 @@ final class MarketData {
             }
             Collections.sort(candles,(a,b)->Long.compare(a.time,b.time));
             return candles;
-        } finally { connection.disconnect(); }
+        } catch(java.io.IOException e) { connection.disconnect(); throw e; }
     }
 }

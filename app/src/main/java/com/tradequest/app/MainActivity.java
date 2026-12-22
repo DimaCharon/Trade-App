@@ -55,7 +55,7 @@ public class MainActivity extends Activity {
     // ---- состояние ---------------------------------------------------------
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Handler replay = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = Executors.newCachedThreadPool();
     private SharedPreferences prefs;
     private LinearLayout root;
     private int page = 0; // 0 home, 1 practice, 2 setup, 3 result, 4 stats, 5 lessons, 6 welcome, 7 lesson, 8 calendar, 9 profile, 10 legal, 11 legalText
@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
     private double balance = 10000.0;
     private int xp = 0, trades = 0, wins = 0;
     private SnowView snow;
+    private String loadingKey = "";
     private double netPnl = 0;
     private final List<JSONObject> tradeHistory = new ArrayList<>();
     private int calendarMonthOffset = 0;
@@ -112,6 +113,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        MarketData.cacheDir = getCacheDir();
         snow = new SnowView(this);
         ((android.view.ViewGroup) getWindow().getDecorView()).addView(snow, new android.view.ViewGroup.LayoutParams(-1, -1));
         getWindow().setStatusBarColor(Ui.BG);
@@ -166,7 +168,10 @@ public class MainActivity extends Activity {
             TextView brand = Ui.text(this, "TradeQuest", 32, Ui.TEXT, false);
             brand.setTypeface(Typeface.create("cursive", Typeface.NORMAL));
             brand.setGravity(Gravity.CENTER_VERTICAL);
-            header.addView(brand, new LinearLayout.LayoutParams(-1, Ui.dp(this, 46)));
+            header.addView(brand, new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1));
+            android.widget.ImageView logo = new android.widget.ImageView(this);
+            logo.setImageResource(AppIcons.current(this));
+            header.addView(logo, Ui.lp(this, 46, 46));
         } else {
             TextView mark = Ui.text(this, "TQ", 13, Ui.GREEN_TXT, true);
             mark.setGravity(Gravity.CENTER);
@@ -624,7 +629,9 @@ public class MainActivity extends Activity {
         addBottomNav(1);
 
         // — состояние данных
-        if (loading) {
+        if (loading && !(symbol + interval + binaryMode).equals(loadingKey)) {
+            requestScenario();
+        } else if (loading) {
             practiceChart.setLoading(true);
             if (feedChart != null) feedChart.setLoading(true);
             practiceStatus.setText(loadingText());
@@ -662,6 +669,7 @@ public class MainActivity extends Activity {
         final String reqSymbol = symbol, reqInterval = interval;
         final boolean reqBinary = binaryMode;
         loading = true;
+        loadingKey = symbol + interval + binaryMode;
         loadError = null;
         if (practiceStatus != null) practiceStatus.setText(loadingText());
         updatePracticeHeader();
@@ -711,7 +719,7 @@ public class MainActivity extends Activity {
                     prefs.edit().putString(historyKey, history.toString()).apply();
                     if (practiceStatus != null)
                         practiceStatus.setText("Загружено " + loaded.size() + " " + (reqBinary ? "минутных" : "исторических")
-                                + " свечей · момент " + formatDate(loaded.get(pivot).time) + " · Bybit API");
+                                + " свечей · момент " + formatDate(loaded.get(pivot).time) + " · " + MarketData.source);
                     if (page == 1) updatePracticeUi();
                 });
             } catch (Exception e) {
@@ -1949,6 +1957,8 @@ public class MainActivity extends Activity {
         LinearLayout snowCard = Ui.card(this);
         snowCard.addView(snowSwitch, Ui.lp(this, -1, 40));
         c.addView(snowCard);
+        Ui.gap(this, c, 14);
+        c.addView(AppIcons.card(this, this::showProfile));
         Ui.gap(this, c, 14);
         c.addView(Awards.card(this, xp));
         Ui.gap(this, c, 14);
